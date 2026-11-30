@@ -117,44 +117,250 @@ elif page == "Electrical Calculator":
             )
 
 elif page == "Cable Voltage Drop":
-    st.subheader("Cable Voltage Drop — preliminary estimate")
-    st.write("Enter conductor R and X values from the selected cable data sheet.")
-    system = st.radio("System type", ["3-phase AC", "1-phase AC"], horizontal=True)
+    st.subheader("Cable Voltage Drop Calculator")
+    st.caption(
+        "Preliminary estimate. Verify cable datasheets, installation "
+        "conditions, operating temperature, and applicable standards."
+    )
+
+    system = st.radio(
+        "System type",
+        ["3-phase AC", "1-phase AC"],
+        horizontal=True,
+    )
+
+    method = st.selectbox(
+        "Calculation method",
+        [
+            "Datasheet R and X",
+            "Cable cross-sectional area",
+        ],
+    )
+
+    st.markdown("#### System parameters")
     c1, c2 = st.columns(2)
+
     with c1:
-        current = st.number_input("Load current (A)", min_value=0.0, value=40.0, step=5.0)
-        length = st.number_input("One-way cable length (m)", min_value=0.0, value=100.0, step=10.0)
-        voltage = st.number_input("System voltage (V)", min_value=0.1, value=400.0, step=10.0)
-    with c2:
-        resistance = st.number_input("Conductor resistance R (ohm/km)", min_value=0.0, value=0.5, step=0.05, format="%.4f")
-        reactance = st.number_input("Reactance X (ohm/km)", min_value=0.0, value=0.08, step=0.01, format="%.4f")
-        pf = st.number_input("Power factor", min_value=0.0, max_value=1.0, value=0.90, step=0.01)
-    if st.button("Calculate voltage drop", type="primary"):
-        sin_phi = math.sqrt(max(0.0, 1 - pf**2))
-        l_km = length / 1000
-        if system == "3-phase AC":
-            drop = math.sqrt(3) * current * l_km * (resistance * pf + reactance * sin_phi)
-        else:
-            drop = 2 * current * l_km * (resistance * pf + reactance * sin_phi)
-        pct = drop / voltage * 100
-        st.metric("Estimated voltage drop", f"{drop:.2f} V")
-        st.metric("Voltage drop (%)", f"{pct:.2f}%")
-        st.caption(
-            "Estimate only. Confirm conductor temperature, installation method, "
-            "parallel runs, harmonics, starting conditions, and applicable limits."
+        current = st.number_input(
+            "Load current (A)",
+            min_value=0.0,
+            value=40.0,
+            step=5.0,
         )
-        st.download_button(
-            "Export result CSV",
-            result_csv([
-                ("System", system), ("Current (A)", current), ("Length (m)", length),
-                ("Voltage (V)", voltage), ("R (ohm/km)", resistance), ("X (ohm/km)", reactance),
-                ("Power factor", pf), ("Voltage drop (V)", round(drop, 4)),
-                ("Voltage drop (%)", round(pct, 4)),
-            ]),
-            file_name="voltage_drop_result.csv",
-            mime="text/csv",
+        length = st.number_input(
+            "One-way cable length (m)",
+            min_value=0.0,
+            value=100.0,
+            step=10.0,
         )
 
+    with c2:
+        voltage = st.number_input(
+            "System voltage (V)",
+            min_value=0.1,
+            value=400.0,
+            step=10.0,
+        )
+        pf = st.number_input(
+            "Power factor",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.90,
+            step=0.01,
+        )
+
+    st.markdown("#### Cable parameters")
+
+    if method == "Datasheet R and X":
+        c1, c2 = st.columns(2)
+
+        with c1:
+            resistance = st.number_input(
+                "Conductor resistance R (ohm/km)",
+                min_value=0.0,
+                value=0.5,
+                step=0.05,
+                format="%.4f",
+            )
+
+        with c2:
+            reactance = st.number_input(
+                "Reactance X (ohm/km)",
+                min_value=0.0,
+                value=0.08,
+                step=0.01,
+                format="%.4f",
+            )
+
+        material = "From datasheet"
+        area = None
+        temperature = None
+        r20 = None
+
+    else:
+        c1, c2 = st.columns(2)
+
+        with c1:
+            material = st.selectbox(
+                "Conductor material",
+                ["Copper", "Aluminium"],
+            )
+
+            area = st.selectbox(
+                "Conductor cross-sectional area (mm²)",
+                [
+                    1.5, 2.5, 4, 6, 10, 16, 25, 35,
+                    50, 70, 95, 120, 150, 185, 240,
+                    300, 400, 500, 630,
+                ],
+                index=7,
+            )
+
+        with c2:
+            temperature = st.number_input(
+                "Conductor temperature (°C)",
+                min_value=0.0,
+                max_value=200.0,
+                value=70.0,
+                step=5.0,
+            )
+
+            reactance = st.number_input(
+                "Reactance X (ohm/km), from cable data",
+                min_value=0.0,
+                value=0.08,
+                step=0.01,
+                format="%.4f",
+            )
+
+        # Approximate resistivity at 20°C, in ohm·mm²/m.
+        if material == "Copper":
+            rho = 0.017241
+            alpha = 0.00393
+        else:
+            rho = 0.028264
+            alpha = 0.00403
+
+        # Approximate conductor resistance at 20°C and
+        # corrected resistance at the specified temperature.
+        r20 = rho * 1000.0 / area
+        resistance = r20 * (
+            1.0 + alpha * (temperature - 20.0)
+        )
+
+        st.info(
+            f"Estimated R at 20°C: {r20:.4f} ohm/km\n\n"
+            f"Estimated R at {temperature:.1f}°C: "
+            f"{resistance:.4f} ohm/km"
+        )
+
+        st.caption(
+            "Area-based method estimates conductor resistance. "
+            "Reactance must still be obtained from suitable cable data "
+            "or a validated calculation for the cable arrangement."
+        )
+
+    if st.button("Calculate voltage drop", type="primary"):
+        if pf == 0:
+            st.warning(
+                "Power factor is zero. Verify the operating condition "
+                "and whether this simplified AC voltage-drop model is appropriate."
+            )
+        else:
+            sin_phi = math.sqrt(max(0.0, 1.0 - pf**2))
+            length_km = length / 1000.0
+
+            if system == "3-phase AC":
+                drop = (
+                    math.sqrt(3)
+                    * current
+                    * length_km
+                    * (
+                        resistance * pf
+                        + reactance * sin_phi
+                    )
+                )
+            else:
+                drop = (
+                    2.0
+                    * current
+                    * length_km
+                    * (
+                        resistance * pf
+                        + reactance * sin_phi
+                    )
+                )
+
+            pct = drop / voltage * 100.0
+            end_voltage = voltage - drop
+
+            st.markdown("#### Calculation results")
+
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric(
+                "Voltage drop",
+                f"{drop:.2f} V",
+            )
+            c2.metric(
+                "Voltage drop (%)",
+                f"{pct:.2f}%",
+            )
+            c3.metric(
+                "Estimated end voltage",
+                f"{end_voltage:.2f} V",
+            )
+
+            st.write(f"**Calculation method:** {method}")
+            st.write(f"**Resistance used:** {resistance:.4f} ohm/km")
+            st.write(f"**Reactance used:** {reactance:.4f} ohm/km")
+
+            st.caption(
+                "The end-voltage estimate assumes the entered voltage "
+                "is the source voltage and the calculated drop is applicable "
+                "to that voltage definition. For three-phase AC, this is "
+                "a line-to-line voltage-drop estimate."
+            )
+
+            if pct > 5.0:
+                st.warning(
+                    "Voltage drop exceeds 5%. This is a screening flag, "
+                    "not a universal acceptance limit. Check the project "
+                    "specification and applicable standard."
+                )
+
+            st.caption(
+                "This calculation does not check cable ampacity, "
+                "short-circuit withstand, protective-device coordination, "
+                "harmonics, motor starting, or all installation effects."
+            )
+
+            export_rows = [
+                ("System", system),
+                ("Calculation method", method),
+                ("Current (A)", current),
+                ("One-way length (m)", length),
+                ("Source voltage (V)", voltage),
+                ("Power factor", pf),
+                ("Conductor material", material),
+                ("Area (mm2)", area if area is not None else "N/A"),
+                (
+                    "Conductor temperature (C)",
+                    temperature if temperature is not None else "N/A",
+                ),
+                ("Resistance R (ohm/km)", round(resistance, 6)),
+                ("Reactance X (ohm/km)", round(reactance, 6)),
+                ("Voltage drop (V)", round(drop, 4)),
+                ("Voltage drop (%)", round(pct, 4)),
+                ("Estimated end voltage (V)", round(end_voltage, 4)),
+            ]
+
+            st.download_button(
+                "Export result CSV",
+                result_csv(export_rows),
+                file_name="voltage_drop_result.csv",
+                mime="text/csv",
+            )
 elif page == "Protection Assistant":
     st.subheader("Protection Assistant — preliminary screening")
     st.warning(
