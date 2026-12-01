@@ -1,58 +1,36 @@
-# Power Designer Toolkit — prototype v0.1
+# Power Designer Toolkit — v0.2.0
 
-A browser-based prototype for preliminary electrical calculations.
+Industrial-themed Streamlit application for preliminary electrical engineering calculations.
 
 ## Included modules
-
-- Dashboard
+- Dashboard with temporary session calculation history
 - Three-phase electrical calculator
-- Preliminary cable voltage-drop estimator
-- CT and circuit-breaker preliminary screening
+- Cable voltage-drop estimator (3-phase AC, 1-phase AC, DC)
+- Preliminary 50/51 and 50N/51N protection screening
 - Engineering review checklist
+- CSV calculation exports
 
-## Important limitations
+## Architecture
+- `pages/`: Streamlit user interface
+- `calculations/`: calculation functions separated from the UI
+- `utils/`: CSV export and session history
+- `tests/`: automated calculation tests
 
-This is an educational / preliminary engineering prototype. It does not generate relay settings, prove protection coordination, validate a complete cable design, or approve equipment for operation. Inputs and assumptions must be reviewed by a qualified engineer against project data, manufacturer documentation, and applicable standards.
-
-Do not upload confidential company or project data to a public hosting service.
-
-## Deploy using a browser
-
-### Option A: GitHub + Streamlit Community Cloud
-
-1. Create a GitHub account if you do not already have one.
-2. Create a **private repository** named `power-designer-toolkit`.
-3. Upload `app.py` and `requirements.txt`.
-4. Open Streamlit Community Cloud and connect the repository.
-5. Select `app.py` as the main file and deploy.
-6. Verify the app with non-confidential test data.
-
-**Access-control warning:** a private GitHub repository does not automatically make a deployed app private. Confirm the hosting plan's current access-control features before using it for a team. If the deployment does not support the required authenticated access, do not use it for confidential work; use an organization-approved hosting platform with SSO/authentication and access controls.
-
-Official links:
-- https://github.com/
-- https://share.streamlit.io/
-- https://docs.streamlit.io/deploy/streamlit-community-cloud
-
-### Option B: Browser development
-
-You can edit code in a browser-based development environment such as GitHub Codespaces, then commit the files to your repository. The app still needs a hosting service to be reachable by teammates through a stable URL.
-
-## Local test (optional, for the developer)
-
+## Run locally
 ```bash
 python -m venv .venv
+# Windows
 .venv\Scripts\activate
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-End users do not need to install anything when the app is properly deployed and accessible.
+Run tests:
+```bash
+pytest -q
+```
 
-## Suggested next steps
+## Important engineering limitations
+This is an educational / preliminary engineering prototype. It does not prove protection coordination, generate approved relay settings, validate complete cable sizing, or approve equipment for operation. Verify all formulas, assumptions, manufacturer data, project requirements and applicable standards independently.
 
-1. Add validated manufacturer equipment catalogues.
-2. Add authenticated access and role-based permissions.
-3. Add calculation test cases and independent verification.
-4. Add versioned project inputs and audit trail.
-5. Add validated protection curves and coordination analysis only after the calculation model has been specified and tested.
+Session history is temporary. Do not upload confidential company or project data to public hosting.
