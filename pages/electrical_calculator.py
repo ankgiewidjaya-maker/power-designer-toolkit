@@ -4,6 +4,8 @@ from utils.export import rows_to_csv
 from utils.history import add_history
 
 def render():
+    from utils.user_guide import show_guide
+    show_guide("Electrical Calculator", "Calculate balanced three-phase current, apparent power, and real power from entered electrical quantities.", ["Choose the calculation mode.", "Enter values using the units shown beside each field.", "Select Calculate and review the displayed result.", "Export the CSV if a calculation record is needed."], [("Apparent power (kVA)", "Enter transformer/load apparent power from equipment data or the load schedule."), ("Line-to-line voltage (kV)", "Enter nominal three-phase line voltage, not phase-to-neutral voltage."), ("Line current (A)", "Enter line current for the selected three-phase system."), ("Power factor", "Enter a value from 0 to 1 from load data or the study.")], formula=r"I=\frac{S}{\sqrt{3}V_{LL}}\qquad S=\sqrt{3}V_{LL}I\qquad P=S\times PF", result="Current is shown in A, apparent power in kVA, and real power in kW.", cautions=["The three-phase current equations assume a balanced system.", "Confirm voltage and power factor refer to the same operating condition."])
     st.subheader("Electrical Calculator")
     mode = st.selectbox("Calculation", ["3-phase current from kVA", "3-phase apparent power from current", "Power factor and kW"])
     if mode == "3-phase current from kVA":

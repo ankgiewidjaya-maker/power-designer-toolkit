@@ -1,26 +1,35 @@
+import math
+
 IEC_CURVES = {
-    "IEC Standard Inverse": (0.14, 0.02),
-    "IEC Very Inverse": (13.5, 1.0),
-    "IEC Extremely Inverse": (80.0, 2.0),
-    "IEC Long-Time Inverse": (120.0, 1.0),
+    'IEC Standard Inverse': (0.14, 0.02),
+    'IEC Very Inverse': (13.5, 1.0),
+    'IEC Extremely Inverse': (80.0, 2.0),
+    'IEC Long Time Inverse': (120.0, 1.0),
 }
 
-def iec_curve_time(current_primary_a: float, pickup_primary_a: float,
-                   curve_name: str, tms: float):
-    """Return theoretical IEC inverse operating time in seconds; None below pickup."""
-    if pickup_primary_a <= 0:
-        raise ValueError("Pickup current must be greater than zero.")
-    if tms <= 0:
-        raise ValueError("TMS must be greater than zero.")
-    if curve_name not in IEC_CURVES:
-        raise ValueError("Unsupported IEC curve.")
-    if current_primary_a <= pickup_primary_a:
-        return None
-    k, alpha = IEC_CURVES[curve_name]
-    return tms * k / ((current_primary_a / pickup_primary_a) ** alpha - 1.0)
+def three_phase_current_kva(kva, kv):
+    if kva < 0 or kv <= 0: raise ValueError('kVA must be >= 0 and kV must be > 0')
+    return kva/(math.sqrt(3)*kv)
 
-def ct_secondary_current(primary_current_a: float, ct_primary_a: float,
-                         ct_secondary_a: float) -> float:
-    if ct_primary_a <= 0 or ct_secondary_a <= 0 or primary_current_a < 0:
-        raise ValueError("CT ratings must be positive and current cannot be negative.")
-    return primary_current_a * ct_secondary_a / ct_primary_a
+def rated_dc_current(kw, kv):
+    if kw < 0 or kv <= 0: raise ValueError('kW must be >= 0 and kV must be > 0')
+    return kw/kv
+
+def iec_inverse_time(current, pickup, tms, curve='IEC Standard Inverse'):
+    if pickup <= 0 or tms < 0: raise ValueError('Pickup must be > 0 and TMS >= 0')
+    if current <= pickup: return None
+    if curve not in IEC_CURVES: raise ValueError('Unsupported IEC curve')
+    k, alpha = IEC_CURVES[curve]
+    return tms*k/((current/pickup)**alpha-1)
+
+def pickup_secondary(primary_pickup, ct_primary, ct_secondary):
+    if ct_primary <= 0 or ct_secondary <= 0: raise ValueError('CT ratios must be > 0')
+    return primary_pickup*ct_secondary/ct_primary
+
+def dc_voltage_thresholds(nominal_v, uv_percent, ov_v):
+    if nominal_v <= 0 or not 0 < uv_percent <= 100 or ov_v < 0: raise ValueError('Invalid DC voltage inputs')
+    return nominal_v*uv_percent/100, ov_v
+
+def fault_level_ratio(fault_a, pickup_a):
+    if pickup_a <= 0: raise ValueError('Pickup must be > 0')
+    return fault_a/pickup_a

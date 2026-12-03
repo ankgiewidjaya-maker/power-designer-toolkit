@@ -1,51 +1,21 @@
 import streamlit as st
-from pages.dashboard import render as render_dashboard
-from pages.electrical_calculator import render as render_electrical
-from pages.cable_voltage_drop import render as render_voltage_drop
-from pages.protection import render as render_protection
-from pages.engineering_notes import render as render_notes
-from utils.history import initialize_history
+from pages import dashboard, electrical_calculator, cable_voltage_drop, protection, dc_traction, tcc, engineering_notes
 
-st.set_page_config(page_title="Power Designer Toolkit", page_icon="⚡", layout="wide")
-
-st.markdown("""
-<style>
-:root { --navy:#173B63; --blue:#2563EB; }
-.block-container { padding-top: 1.6rem; padding-bottom: 2rem; }
-section[data-testid="stSidebar"] { background: #F1F4F8; }
-section[data-testid="stSidebar"] h1, section[data-testid="stSidebar"] h2 { color:#173B63; }
-div[data-testid="stMetric"] { background:#F4F7FB; border:1px solid #DCE4EE; padding:12px; border-radius:9px; }
-.pdt-subtitle { color:#64748B; font-size:0.92rem; }
-</style>
-""", unsafe_allow_html=True)
-
-initialize_history()
-
+st.set_page_config(page_title='Power Designer Toolkit', page_icon='⚡', layout='wide')
+st.markdown('''<style>
+.block-container{padding-top:1.5rem;max-width:1500px} section[data-testid="stSidebar"]{background:#101d30}
+section[data-testid="stSidebar"] *{color:#eef3f8!important} div[data-testid="stMetric"]{background:#f2f5f8;padding:14px;border-radius:10px}
+</style>''', unsafe_allow_html=True)
 with st.sidebar:
-    st.markdown("# ⚡ PDT")
-    st.caption("POWER DESIGNER TOOLKIT")
-    st.markdown('<div class="pdt-subtitle">Professional Electrical Engineering</div>', unsafe_allow_html=True)
-    st.divider()
-    page = st.radio("WORKSPACE", [
-        "Dashboard",
-        "Electrical Calculator",
-        "Cable Voltage Drop",
-        "Protection Assistant",
-        "Engineering Notes",
-    ])
-    st.divider()
-    st.caption("Version 0.2.0 · Preliminary engineering tool")
-
-st.title("⚡ Power Designer Toolkit")
-st.caption("Industrial Engineering Edition · Preliminary electrical design utilities")
-
-if page == "Dashboard":
-    render_dashboard()
-elif page == "Electrical Calculator":
-    render_electrical()
-elif page == "Cable Voltage Drop":
-    render_voltage_drop()
-elif page == "Protection Assistant":
-    render_protection()
-else:
-    render_notes()
+    st.title('⚡ Power Designer')
+    st.caption('ENGINEERING TOOLKIT · v0.3.0')
+    page=st.radio('MODULES',['Dashboard','Electrical Calculator','Cable Voltage Drop','AC Protection','DC Traction Protection','TCC & Coordination','Engineering Notes'])
+    st.divider(); st.caption('Session-only workspace · No cloud database')
+if page=='Dashboard': dashboard.render()
+elif page=='Electrical Calculator': electrical_calculator.render()
+elif page=='Cable Voltage Drop': cable_voltage_drop.render()
+elif page=='AC Protection': protection.render()
+elif page=='DC Traction Protection': dc_traction.render()
+elif page=='TCC & Coordination': tcc.render()
+else: engineering_notes.render()
+st.divider(); st.caption('Power Designer Toolkit v0.3.0 · Preliminary engineering aid · Verify all inputs, equipment data and project requirements.')

@@ -1,89 +1,72 @@
 import streamlit as st
-from calculations.protection import iec_curve_time, ct_secondary_current
-from utils.export import rows_to_csv
-from utils.history import add_history
+import pandas as pd
+from calculations.protection import three_phase_current_kva, iec_inverse_time, pickup_secondary, IEC_CURVES
 
-CURVES = ["IEC Standard Inverse", "IEC Very Inverse", "IEC Extremely Inverse", "IEC Long-Time Inverse"]
+PROJECT='P1B1-WNL-FIR-SYS-000-00022 · Rev.01A · 07/07/2026'
+PRESETS={
+ 'Incoming Transformer 630 kVA · 20 kV': {'kva':630,'kv':20,'51':20,'tms':.10,'50':300,'51n':80,'tmsn':.05,'50n':100},
+ 'Incoming Transformer 3.3 MVA · 20 kV': {'kva':3300,'kv':20,'51':105,'tms':.10,'50':1500,'51n':80,'tmsn':.05,'50n':100},
+ 'Outgoing Transformer 630 kVA · 380 V': {'kva':630,'kv':.38,'51':1050,'tms':.05,'50':16000,'51n':400,'tmsn':.30,'50n':16000},
+ 'Custom / Other': {'kva':1000,'kv':20,'51':50,'tms':.1,'50':500,'51n':50,'tmsn':.1,'50n':500},
+}
 
 def render():
-    st.subheader("Relay Protection Setting Assistant")
-    st.caption("Generic preliminary AC overcurrent screening. This module does not approve relay settings or prove selectivity.")
-    st.warning("Use validated short-circuit results, exact relay documentation, CT data and an approved coordination study before applying settings.")
-    st.markdown("#### 1. Relay and system information")
-    c1,c2,c3 = st.columns(3)
-    brand = c1.selectbox("Relay manufacturer / profile", ["Generic (brand-independent)", "ABB", "Schneider Electric", "Siemens", "SEL", "Other"])
-    model = c1.text_input("Relay model (optional)", placeholder="e.g. REX610, Sepam, Easergy, SIPROTEC")
-    voltage = c2.number_input("System nominal voltage (kV)", min_value=0.1, value=20.0)
-    max_load = c2.number_input("Maximum phase load current (A primary)", min_value=0.1, value=200.0)
-    ct_primary = c3.number_input("Phase CT primary rating (A)", min_value=1.0, value=400.0)
-    ct_secondary = c3.selectbox("Phase CT secondary rating (A)", [1,5], index=1)
-
-    st.markdown("#### 2. Phase overcurrent — 51 / 50")
-    p1,p2,p3 = st.columns(3)
-    phase_mult = p1.number_input("51 pickup / maximum load (×)", min_value=1.0, max_value=5.0, value=1.25, step=0.05)
-    phase_curve = p1.selectbox("51 time-current curve", CURVES)
-    phase_tms = p2.number_input("51 TMS", min_value=0.01, max_value=10.0, value=0.10, step=0.01, format="%.3f")
-    phase_min = p2.number_input("Minimum phase fault current (kA primary)", min_value=0.0, value=1.0, step=0.1)
-    phase_max = p3.number_input("Maximum phase fault current (kA primary)", min_value=0.0, value=10.0, step=0.5)
-    use_50 = p3.checkbox("Assess 50 instantaneous element", value=True)
-    pickup_50 = p3.number_input("50 pickup (A primary)", min_value=0.0, value=4000.0, disabled=not use_50)
-
-    st.markdown("#### 3. Earth-fault overcurrent — 51N / 50N")
-    e1,e2,e3 = st.columns(3)
-    ef_ct_primary = e1.number_input("Earth-fault CT primary rating (A)", min_value=1.0, value=400.0)
-    ef_ct_secondary = e1.selectbox("Earth-fault CT secondary rating (A)", [1,5], index=1)
-    ef_pickup = e1.number_input("51N pickup (A primary equivalent)", min_value=0.1, value=40.0)
-    ef_curve = e2.selectbox("51N time-current curve", CURVES)
-    ef_tms = e2.number_input("51N TMS", min_value=0.01, max_value=10.0, value=0.10, step=0.01, format="%.3f")
-    ef_min = e2.number_input("Minimum earth-fault current (kA primary)", min_value=0.0, value=0.1, step=0.05)
-    ef_max = e3.number_input("Maximum earth-fault current (kA primary)", min_value=0.0, value=2.0, step=0.1)
-    use_50n = e3.checkbox("Assess 50N instantaneous element", value=False)
-    pickup_50n = e3.number_input("50N pickup (A primary equivalent)", min_value=0.0, value=200.0, disabled=not use_50n)
-
-    if st.button("Calculate relay setting checks", type="primary"):
-        errors = []
-        if phase_max < phase_min: errors.append("Maximum phase fault current must be greater than or equal to minimum.")
-        if ef_max < ef_min: errors.append("Maximum earth-fault current must be greater than or equal to minimum.")
-        if errors:
-            for error in errors: st.error(error)
-            return
-
-        phase_pickup = max_load * phase_mult
-        phase_sec = ct_secondary_current(phase_pickup, ct_primary, ct_secondary)
-        ef_sec = ct_secondary_current(ef_pickup, ef_ct_primary, ef_ct_secondary)
-        phase_t_min = iec_curve_time(phase_min*1000, phase_pickup, phase_curve, phase_tms)
-        phase_t_max = iec_curve_time(phase_max*1000, phase_pickup, phase_curve, phase_tms)
-        ef_t_min = iec_curve_time(ef_min*1000, ef_pickup, ef_curve, ef_tms)
-        ef_t_max = iec_curve_time(ef_max*1000, ef_pickup, ef_curve, ef_tms)
-
-        st.markdown("### Results — 51 phase overcurrent")
-        a,b,c = st.columns(3)
-        a.metric("Candidate 51 pickup (primary)", f"{phase_pickup:.2f} A")
-        b.metric("51 pickup (relay secondary)", f"{phase_sec:.3f} A")
-        c.metric("Pickup / maximum load", f"{phase_mult:.2f} ×")
-        st.write(f"Minimum phase fault operating time: **{phase_t_min:.3f} s**" if phase_t_min is not None else "Minimum phase fault is at or below pickup.")
-        st.write(f"Maximum phase fault operating time: **{phase_t_max:.3f} s**" if phase_t_max is not None else "Maximum phase fault is at or below pickup.")
-        st.write("Minimum phase fault exceeds pickup: **{}**".format("Yes" if phase_min*1000 > phase_pickup else "No"))
-        if use_50:
-            st.write(f"50 pickup: **{pickup_50:.1f} A primary** · Maximum phase fault above pickup: **{'Yes' if phase_max*1000 > pickup_50 else 'No'}**")
-
-        st.markdown("### Results — 51N earth-fault overcurrent")
-        a,b,c = st.columns(3)
-        a.metric("51N pickup (primary)", f"{ef_pickup:.2f} A")
-        b.metric("51N pickup (relay secondary)", f"{ef_sec:.3f} A")
-        c.metric("Earth-fault CT ratio", f"{ef_ct_primary:g}/{ef_ct_secondary:g} A")
-        st.write(f"Minimum earth-fault operating time: **{ef_t_min:.3f} s**" if ef_t_min is not None else "Minimum earth fault is at or below pickup.")
-        st.write(f"Maximum earth-fault operating time: **{ef_t_max:.3f} s**" if ef_t_max is not None else "Maximum earth fault is at or below pickup.")
-        if use_50n:
-            st.write(f"50N pickup: **{pickup_50n:.1f} A primary equivalent** · Maximum earth fault above pickup: **{'Yes' if ef_max*1000 > pickup_50n else 'No'}**")
-
-        st.markdown("### Engineering review notes")
-        st.write("- Confirm curve definitions and constants against the exact relay model and firmware.")
-        st.write("- Confirm CT ratio, class, burden, saturation, polarity and wiring.")
-        st.write("- Confirm minimum and maximum fault currents from a validated study.")
-        st.write("- Review inrush, motor starting, grounding method and upstream/downstream coordination.")
-        st.write("- This calculation does not prove selectivity or determine final approved settings.")
-        summary = {"51_pickup_primary_a":phase_pickup,"51_pickup_secondary_a":phase_sec,"51_min_time_s":phase_t_min,"51_max_time_s":phase_t_max,"51N_pickup_primary_a":ef_pickup,"51N_pickup_secondary_a":ef_sec,"51N_min_time_s":ef_t_min,"51N_max_time_s":ef_t_max}
-        add_history("Protection Assistant", f"{brand} {model} · {voltage:g} kV", summary)
-        rows = [("Relay profile",brand),("Relay model",model or "Not entered"),("System voltage (kV)",voltage),("Maximum load (A)",max_load),("Phase CT ratio",f"{ct_primary:g}/{ct_secondary:g}"),("51 pickup primary (A)",phase_pickup),("51 pickup secondary (A)",phase_sec),("51 curve",phase_curve),("51 TMS",phase_tms),("51 min fault (kA)",phase_min),("51 max fault (kA)",phase_max),("51 min operating time (s)",phase_t_min),("51 max operating time (s)",phase_t_max),("Earth-fault CT ratio",f"{ef_ct_primary:g}/{ef_ct_secondary:g}"),("51N pickup primary (A)",ef_pickup),("51N pickup secondary (A)",ef_sec),("51N curve",ef_curve),("51N TMS",ef_tms),("51N min fault (kA)",ef_min),("51N max fault (kA)",ef_max),("51N min operating time (s)",ef_t_min),("51N max operating time (s)",ef_t_max),("Assessment","Preliminary only — engineering review required")]
-        st.download_button("Export relay setting report (CSV)", rows_to_csv(rows), "relay_protection_setting_report.csv", "text/csv")
+ from utils.user_guide import show_guide
+ show_guide("AC Protection Assistant", "Review candidate AC phase and earth-fault overcurrent settings and voltage thresholds using primary-equivalent values.", ["Select the matching transformer/location preset or Custom / Other.", "Confirm transformer rating and voltage; compare calculated rated current with the load study.", "Enter actual maximum load current.", "Enter phase CT primary/secondary ratings from the approved SLD and CT nameplate.", "Enter 51/50 phase settings and curve/TMS from the study or as a candidate for review.", "Enter minimum and maximum phase fault currents from the approved short-circuit study.", "Enter earth-fault pickup, CT data, curve/TMS, and earth-fault study currents.", "Enter 27/59 thresholds and delays, then calculate and export the assessment."], [("Transformer rating / voltage", "Equipment nameplate data; determines the three-phase rated-current reference."), ("Maximum load current", "Maximum operating current for the relevant scenario; do not substitute rated current unless justified."), ("CT primary / secondary", "Actual CT ratio at this protection location. Relay-secondary current is a ratio conversion."), ("51 pickup", "Primary-equivalent pickup current in A; verify it is above expected load but sensitive to minimum fault."), ("TMS / IEC curve", "Use the exact curve family and multiplier supported by relay model and firmware."), ("50 pickup", "Primary-equivalent high-set/instantaneous threshold; assess selectivity and fault reach."), ("51N / 50N", "Earth/residual protection inputs; measurement method and earthing arrangement must match the design."), ("Fault currents", "Minimum and maximum primary fault currents from validated short-circuit calculations."), ("27 / 59", "Voltage thresholds and time delays; verify relay voltage input scaling and project requirements.")], formula=r"I_n=\frac{S}{\sqrt{3}V_{LL}}\qquad I_{sec}=I_{pri}\times\frac{CT_{sec}}{CT_{pri}}", result="Compare pickup against rated/maximum load, relay-secondary equivalent, and estimated inverse-curve times at entered fault currents.", cautions=["Project presets reproduce values from the cited Final Design tables only; they do not provide CT ratio or fault levels.", "Replace placeholder CT values with approved CT data.", "This generic calculation does not prove selectivity, CT performance, breaker duty, directional logic, or relay-specific behavior.", "Do not use results as approved settings without study and authorized review."], example="Incoming transformer 630 kVA / 20 kV preset: 51 = 20 A primary, TMS 0.10 IEC SI; 50 = 300 A; 51N = 80 A, TMS 0.05; 50N = 100 A. Verify location and revision before use.")
+ st.title('AC Protection Assistant')
+ st.caption('50/51 · 50N/51N · 27/59 · CT conversion · Project reference presets')
+ st.info('Project presets reproduce the proposed primary-current settings in Tables 2.20–2.24. CT ratio and fault levels are not specified by those tables and must be entered from approved drawings/studies.')
+ preset=st.selectbox('Equipment / project setting',list(PRESETS)); p=PRESETS[preset]
+ c1,c2,c3=st.columns(3)
+ with c1: kva=st.number_input('Transformer rating (kVA)',min_value=1.,value=float(p['kva']),step=10.)
+ with c2: kv=st.number_input('Voltage (kV)',min_value=.001,value=float(p['kv']),format='%.3f')
+ with c3: st.metric('Calculated rated current',f'{three_phase_current_kva(kva,kv):,.2f} A')
+ st.caption('CT inputs start at 1/1 A only as neutral placeholders. Replace them with the actual CT nameplate / approved SLD ratio before interpreting relay secondary current.')
+ st.markdown('#### Phase overcurrent')
+ a,b,c,d=st.columns(4)
+ with a: pickup=st.number_input('51 pickup (A primary)',min_value=.01,value=float(p['51']))
+ with b: tms=st.number_input('51 TMS',min_value=0.,value=float(p['tms']),step=.01,format='%.3f')
+ with c: curve=st.selectbox('51 curve',list(IEC_CURVES))
+ with d: inst=st.number_input('50 pickup (A primary)',min_value=0.,value=float(p['50']))
+ ct1,ct2,ct3=st.columns(3)
+ with ct1: ctp=st.number_input('Phase CT primary (A)',min_value=.1,value=1.)
+ with ct2: cts=st.selectbox('Phase CT secondary (A)',[1.,5.],index=0)
+ with ct3: st.metric('51 relay input',f'{pickup_secondary(pickup,ctp,cts):.3f} A')
+ load=st.number_input('Actual maximum load current (A primary)',min_value=0.,value=three_phase_current_kva(kva,kv))
+ st.markdown('#### Fault study inputs (enter approved study values)')
+ f1,f2=st.columns(2)
+ with f1: fmin=st.number_input('Minimum phase fault (A)',min_value=0.,value=0.)
+ with f2: fmax=st.number_input('Maximum phase fault (A)',min_value=0.,value=0.)
+ st.markdown('#### Earth-fault protection')
+ e1,e2,e3,e4=st.columns(4)
+ with e1: pickn=st.number_input('51N pickup (A primary)',min_value=.01,value=float(p['51n']))
+ with e2: tmsn=st.number_input('51N TMS',min_value=0.,value=float(p['tmsn']),step=.01,format='%.3f')
+ with e3: curven=st.selectbox('51N curve',list(IEC_CURVES),key='curve_n')
+ with e4: instn=st.number_input('50N pickup (A primary)',min_value=0.,value=float(p['50n']))
+ e5,e6=st.columns(2)
+ with e5: efmin=st.number_input('Minimum earth fault (A)',min_value=0.,value=0.)
+ with e6: efmax=st.number_input('Maximum earth fault (A)',min_value=0.,value=0.)
+ x1,x2,x3=st.columns(3)
+ with x1: ctep=st.number_input('Earth CT primary (A)',min_value=.1,value=1.)
+ with x2: ctes=st.selectbox('Earth CT secondary (A)',[1.,5.],index=0)
+ with x3: st.metric('51N relay input',f'{pickup_secondary(pickn,ctep,ctes):.3f} A')
+ st.markdown('#### Voltage protection (27 / 59)')
+ v1,v2,v3=st.columns(3)
+ with v1: uv=st.number_input('27 undervoltage (%)',min_value=1.,max_value=100.,value=80.)
+ with v2: uvdelay=st.number_input('27 delay (s)',min_value=0.,value=10.)
+ with v3: ov=st.number_input('59 overvoltage (%)',min_value=0.,value=110.)
+ if st.button('Calculate AC protection assessment',type='primary'):
+  rated=three_phase_current_kva(kva,kv); load_ratio=pickup/rated if rated else 0
+  rows=[]
+  for label,cur,pk,tm,cv in [('51 at minimum phase fault',fmin,pickup,tms,curve),('51 at maximum phase fault',fmax,pickup,tms,curve),('51N at minimum earth fault',efmin,pickn,tmsn,curven),('51N at maximum earth fault',efmax,pickn,tmsn,curven)]:
+   tmv=iec_inverse_time(cur,pk,tm,cv) if cur>0 else None
+   rows.append({'Check':label,'Fault current (A)':cur,'Pickup (A)':pk,'Fault/Pickup':round(cur/pk,3) if pk else None,'Operating time (s)':round(tmv,5) if tmv is not None else 'Below pickup / not entered'})
+  st.subheader('Assessment results')
+  r1,r2,r3=st.columns(3); r1.metric('Transformer rated current',f'{rated:.2f} A'); r2.metric('51 / rated current',f'{load_ratio:.3f} ×'); r3.metric('27 threshold',f'{uv:.1f}% Un')
+  if load>0 and pickup<=load: st.error('51 pickup tidak lebih tinggi dari maximum load current. Review setting dan margin operasi.')
+  elif load>0: st.success(f'51 pickup / maximum load = {pickup/load:.3f} ×')
+  st.dataframe(pd.DataFrame(rows),use_container_width=True,hide_index=True)
+  st.write({'50 phase pickup (A primary)':inst,'50N pickup (A primary)':instn,'27 delay (s)':uvdelay,'59 threshold (% Un)':ov,'Phase CT':f'{ctp:g}/{cts:g} A','Earth CT':f'{ctep:g}/{ctes:g} A'})
+  report=pd.DataFrame(rows); st.download_button('Download assessment CSV',report.to_csv(index=False).encode(), 'ac_protection_assessment.csv','text/csv')
+  st.warning('Preliminary arithmetic only. This tool does not validate relay model behavior, CT saturation/burden, breaker interrupting duty, grading margin, directional logic, or final selectivity. Fault-current values are user inputs, not inferred from the setting document.')
+ st.caption(f'Source preset: {PROJECT} · Tables 2.20–2.24, Sheets 20–21.')
